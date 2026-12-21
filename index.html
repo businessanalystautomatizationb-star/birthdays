@@ -34,6 +34,12 @@ li time { flex:none; width:92px; color:var(--accent); font-weight:600; font-size
 li button { width:auto; min-height:44px; margin:0; font-size:15px; color:var(--bad); }
 .today { background:var(--soft); border-radius:12px; padding:11px; }
 .two { display:grid; grid-template-columns:1fr 1fr; gap:0 10px; }
+.cal-head { display:grid; grid-template-columns:48px 1fr 48px; align-items:center; text-align:center; margin-bottom:10px; }
+.cal-head h2 { margin:0; } .cal-head button { margin:0; padding:0; font-size:22px; }
+.cal { display:grid; grid-template-columns:repeat(7,1fr); gap:4px; text-align:center; margin-bottom:12px; }
+.cal span { min-height:40px; display:grid; place-items:center; border-radius:10px; font-size:16px; border:2px solid transparent; }
+.cal .wd { color:var(--muted); font-size:13px; min-height:26px; }
+.cal .has { background:var(--accent); color:var(--on); font-weight:700; } .cal .now { border-color:var(--ink); }
 #error { color:var(--bad); font-weight:600; } #error:empty { display:none; }
 </style>
 </head>
@@ -46,6 +52,7 @@ li button { width:auto; min-height:44px; margin:0; font-size:15px; color:var(--b
 <script>
 const API = 'https://fewqlyvknfjfqokhnslb.supabase.co/functions/v1/birthdays';
 const MONTHS = ['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'];
+const MONTH_NAMES = ['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
 const ROLE = { 'супруга':'жена', 'супруг':'муж', 'сын':'сын', 'дочь':'дочь' };
 const app = document.getElementById('app'), error = document.getElementById('error');
 let code = '', token = '', busy = false;
@@ -99,9 +106,39 @@ function askCode() {
   }); } }, el('section', {}, el('label', {}, 'Код из группы', input), el('button', { className: 'main' }, 'Войти'))));
 }
 
+// Родившихся 29 февраля в обычный год показываем 28-го.
+const dayIn = (p, y) => Math.min(p.day, new Date(y, p.month, 0).getDate());
+const personRow = (p, label, today) => el('li', { className: today ? 'today' : '' },
+  el('time', {}, label),
+  el('div', {}, p.name, p.owner ? el('div', { className: 'muted' }, `${ROLE[p.role]}, семья: ${p.owner}`) : null));
+
+function calendar(days) {
+  const t = new Date();
+  let y = t.getFullYear(), m = t.getMonth();
+  const title = el('h2', { 'aria-live': 'polite' }), grid = el('div', { className: 'cal', 'aria-hidden': 'true' }), list = el('div');
+  const move = (step) => { const d = new Date(y, m + step, 1); y = d.getFullYear(); m = d.getMonth(); draw(); };
+  function draw() {
+    const born = days.filter((p) => p.month === m + 1).sort((a, b) => a.day - b.day);
+    const marked = new Set(born.map((p) => dayIn(p, y)));
+    const isToday = (d) => y === t.getFullYear() && m === t.getMonth() && d === t.getDate();
+    title.textContent = `${MONTH_NAMES[m]} ${y}`;
+    grid.replaceChildren(
+      ...['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'].map((d) => el('span', { className: 'wd' }, d)),
+      ...Array.from({ length: (new Date(y, m, 1).getDay() + 6) % 7 }, () => el('span')),
+      ...Array.from({ length: new Date(y, m + 1, 0).getDate() }, (_, i) => el('span', { className: `${marked.has(i + 1) ? 'has' : ''} ${isToday(i + 1) ? 'now' : ''}` }, String(i + 1))));
+    list.replaceChildren(born.length
+      ? el('ul', {}, ...born.map((p) => personRow(p, `${dayIn(p, y)} ${MONTHS[m]}`, isToday(dayIn(p, y)))))
+      : el('p', { className: 'muted' }, 'В этом месяце дней рождения нет.'));
+  }
+  draw();
+  return el('section', {}, el('div', { className: 'cal-head' },
+    el('button', { type: 'button', 'aria-label': 'Предыдущий месяц', onclick: () => move(-1) }, '‹'), title,
+    el('button', { type: 'button', 'aria-label': 'Следующий месяц', onclick: () => move(1) }, '›')), grid, list);
+}
+
 function nextIn(p) {
   const t = new Date(), now = Date.UTC(t.getFullYear(), t.getMonth(), t.getDate());
-  const at = (y) => { const leap = new Date(Date.UTC(y, 1, 29)).getUTCMonth() === 1; return Date.UTC(y, p.month - 1, p.month === 2 && p.day === 29 && !leap ? 28 : p.day); };
+  const at = (y) => Date.UTC(y, p.month - 1, dayIn(p, y));
   const y = t.getFullYear();
   return Math.round(((at(y) >= now ? at(y) : at(y + 1)) - now) / 864e5);
 }
@@ -109,12 +146,11 @@ function nextIn(p) {
 async function home(all = false) {
   const { members, days } = await api('list');
   days.sort((a, b) => nextIn(a) - nextIn(b));
-  const rows = (all ? days : days.slice(0, 5)).map((p) => el('li', { className: nextIn(p) === 0 ? 'today' : '' },
-    el('time', {}, nextIn(p) === 0 ? 'Сегодня' : `${p.day} ${MONTHS[p.month - 1]}`),
-    el('div', {}, p.name, p.owner ? el('div', { className: 'muted' }, `${ROLE[p.role]}, семья: ${p.owner}`) : null)));
+  const rows = (all ? days : days.slice(0, 5)).map((p) => personRow(p, nextIn(p) === 0 ? 'Сегодня' : `${p.day} ${MONTHS[p.month - 1]}`, nextIn(p) === 0));
   show(
     el('section', {}, el('h2', {}, 'Ближайшие'), el('ul', {}, ...rows),
       !all && days.length > 5 ? btn(`Показать все (${days.length})`, () => run(() => home(true)), 'link') : null),
+    calendar(days),
     el('section', {}, el('h2', {}, 'Мои данные'),
       el('p', { className: 'muted' }, 'Проверьте имя и дату. По желанию впишите жену и детей.'),
       btn(token ? 'Открыть мои данные' : 'Проверить мои данные', () => run(() => (token ? openMe() : who(members))), 'main')));
