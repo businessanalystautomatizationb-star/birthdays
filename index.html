@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Дни рождения</title>
+<style>
+:root { --bg:#f4f1ea; --card:#fff; --ink:#22302b; --muted:#64716b; --line:#dcd8cd; --accent:#17644f; --on:#fff; --soft:#e4efe9; --bad:#a8322a; color-scheme:light dark; }
+@media (prefers-color-scheme:dark) { :root { --bg:#141b18; --card:#1e2723; --ink:#edf2ef; --muted:#a2b0a9; --line:#36433d; --accent:#7ccbb0; --on:#10201a; --soft:#263a32; --bad:#ff9d94; } }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--ink); font:17px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; }
+main { max-width:520px; margin:0 auto; padding:24px 16px 56px; }
+h1 { font-size:28px; line-height:1.15; margin:0 0 20px; letter-spacing:-.02em; }
+h2 { font-size:20px; margin:0 0 12px; }
+p { margin:0 0 14px; } .muted { color:var(--muted); font-size:15px; }
+section { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:18px; margin-bottom:16px; }
+button, input, select { font:inherit; color:inherit; width:100%; min-height:48px; border-radius:12px; border:1px solid var(--line); background:var(--card); padding:10px 14px; }
+button { cursor:pointer; margin-top:10px; font-weight:600; }
+button.main { background:var(--accent); border-color:var(--accent); color:var(--on); }
+button.link { border:0; background:none; color:var(--accent); min-height:44px; }
+button:disabled { opacity:.5; cursor:default; }
+:focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
+label { display:block; margin-bottom:12px; font-size:15px; color:var(--muted); }
+label input, label select { margin-top:4px; color:var(--ink); font-size:17px; }
+.date { display:grid; grid-template-columns:1fr 1.6fr 1.3fr; gap:8px; }
+.check { display:flex; gap:12px; align-items:center; color:var(--ink); }
+.check input { width:24px; min-height:24px; margin:0; flex:none; accent-color:var(--accent); }
+ul { list-style:none; margin:0; padding:0; }
+li { display:flex; gap:12px; align-items:center; padding:11px 0; border-top:1px solid var(--line); }
+li:first-child { border-top:0; } li > div { flex:1; min-width:0; overflow-wrap:anywhere; }
+li time { flex:none; width:92px; color:var(--accent); font-weight:600; font-size:15px; }
+li button { width:auto; min-height:44px; margin:0; font-size:15px; color:var(--bad); }
+.today { background:var(--soft); border-radius:12px; padding:11px; }
+.two { display:grid; grid-template-columns:1fr 1fr; gap:0 10px; }
+#error { color:var(--bad); font-weight:600; } #error:empty { display:none; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Дни рождения</h1>
+  <p id="error" role="alert"></p>
+  <div id="app"><p class="muted">Загружаю…</p></div>
+</main>
+<script>
+const API = 'https://fewqlyvknfjfqokhnslb.supabase.co/functions/v1/birthdays';
+const MONTHS = ['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'];
+const ROLE = { 'супруга':'жена', 'супруг':'муж', 'сын':'сын', 'дочь':'дочь' };
+const app = document.getElementById('app'), error = document.getElementById('error');
+let code = '', token = '', busy = false;
+// В некоторых режимах браузера память недоступна: тогда просто спросим код снова.
+const mem = {
+  get(k) { try { return localStorage.getItem(k) || ''; } catch { return ''; } },
+  set(k, v) { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch {} },
+};
+code = mem.get('bday_code'); token = mem.get('bday_token');
+
+// Весь текст вставляется как текст, не как HTML.
+function el(tag, props = {}, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) k in n ? (n[k] = v) : n.setAttribute(k, v);
+  n.append(...kids.filter((x) => x !== null && x !== undefined));
+  return n;
+}
+const show = (...nodes) => { app.replaceChildren(...nodes); };
+const btn = (text, onclick, className = '') => el('button', { type: 'button', className, onclick }, text);
+const fmt = (p) => `${p.day} ${MONTHS[p.month - 1]}${p.year ? ` ${p.year}` : ''}`;
+
+async function api(action, data = {}) {
+  let res, body;
+  try {
+    res = await fetch(API, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, token, action, ...data }) });
+    body = await res.json();
+  } catch { throw new Error('Нет связи. Проверьте интернет и попробуйте ещё раз'); }
+  if (!res.ok) throw Object.assign(new Error(body.error || 'Ошибка, попробуйте ещё раз'), { status: res.status });
+  return body;
+}
+// Один запрос за раз: двойное нажатие ничего не дублирует.
+async function run(fn) {
+  if (busy) return;
+  busy = true; error.textContent = '';
+  const on = [...app.querySelectorAll('button')].filter((b) => !b.disabled);
+  on.forEach((b) => { b.disabled = true; });
+  try { await fn(); } catch (e) {
+    if (e.status === 401) { mem.set('bday_code', ''); code = ''; askCode(); }
+    error.textContent = e.message;
+    window.scrollTo(0, 0);
+  } finally { busy = false; on.forEach((b) => { b.disabled = false; }); }
+}
+function setToken(t) { token = t; mem.set('bday_token', t); }
+
+function askCode() {
+  const input = el('input', { autocapitalize: 'none', autocomplete: 'off', spellcheck: false, required: true });
+  show(el('form', { onsubmit(e) { e.preventDefault(); run(async () => {
+    code = input.value.trim().toLowerCase();
+    await home();
+    mem.set('bday_code', code);
+  }); } }, el('section', {}, el('label', {}, 'Код из группы', input), el('button', { className: 'main' }, 'Войти'))));
+}
+
+function nextIn(p) {
+  const t = new Date(), now = Date.UTC(t.getFullYear(), t.getMonth(), t.getDate());
+  const at = (y) => { const leap = new Date(Date.UTC(y, 1, 29)).getUTCMonth() === 1; return Date.UTC(y, p.month - 1, p.month === 2 && p.day === 29 && !leap ? 28 : p.day); };
+  const y = t.getFullYear();
+  return Math.round(((at(y) >= now ? at(y) : at(y + 1)) - now) / 864e5);
+}
+
+async function home(all = false) {
+  const { members, days } = await api('list');
+  days.sort((a, b) => nextIn(a) - nextIn(b));
+  const rows = (all ? days : days.slice(0, 5)).map((p) => el('li', { className: nextIn(p) === 0 ? 'today' : '' },
+    el('time', {}, nextIn(p) === 0 ? 'Сегодня' : `${p.day} ${MONTHS[p.month - 1]}`),
+    el('div', {}, p.name, p.owner ? el('div', { className: 'muted' }, `${ROLE[p.role]}, семья: ${p.owner}`) : null)));
+  show(
+    el('section', {}, el('h2', {}, 'Ближайшие'), el('ul', {}, ...rows),
+      !all && days.length > 5 ? btn(`Показать все (${days.length})`, () => run(() => home(true)), 'link') : null),
+    el('section', {}, el('h2', {}, 'Мои данные'),
+      el('p', { className: 'muted' }, 'Проверьте имя и дату. По желанию впишите жену и детей.'),
+      btn(token ? 'Открыть мои данные' : 'Проверить мои данные', () => run(() => (token ? openMe() : who(members))), 'main')));
+}
+
+async function openMe() {
+  try { card(await api('me')); } catch (e) {
+    if (e.status !== 409) throw e;
+    setToken(''); who((await api('list')).members);
+  }
+}
+
+function who(members) {
+  show(el('section', {}, el('h2', {}, 'Кто вы?'),
+    ...members.map((m) => el('button', { type: 'button', disabled: m.taken, onclick: () => run(async () => {
+      const r = await api('claim', { id: m.id }); setToken(r.token); card(r);
+    }) }, m.taken ? `${m.name} (уже выбрано)` : m.name)),
+    btn('Меня нет в списке', () => form('Добавить себя', {}, async (v) => { const r = await api('join', v); setToken(r.token); card(r); }, () => who(members)))),
+    btn('Назад', () => run(() => home()), 'link'));
+}
+
+function card({ me, family }) {
+  show(el('section', {}, el('h2', {}, 'Всё правильно?'),
+    el('p', {}, el('span', { className: 'muted' }, 'ФИО'), el('br'), el('strong', {}, me.name)),
+    el('p', {}, el('span', { className: 'muted' }, 'Дата рождения'), el('br'), el('strong', {}, fmt(me))),
+    btn('Да, всё верно', () => run(async () => familyView(await api('confirm'))), 'main'),
+    btn('Исправить', () => form('Исправить данные', me, async (v) => familyView(await api('save', v)), () => card({ me, family }))),
+    btn('Это не я', () => run(async () => { await api('release'); setToken(''); who((await api('list')).members); }), 'link')));
+}
+
+function familyView(data) {
+  const { family } = data;
+  const add = (role) => btn(`+ ${ROLE[role]}`, () => form(`Добавить: ${ROLE[role]}`, {}, async (v) => familyView(await api('add', { ...v, role })), () => familyView(data), true));
+  show(el('section', {}, el('h2', {}, 'Семья'),
+    family.length ? el('ul', {}, ...family.map((p) => el('li', {},
+      el('div', {}, `${p.name}, ${ROLE[p.role]}`, el('div', { className: 'muted' }, fmt(p) + (p.publish ? '' : ' · видит только админ'))),
+      btn('Удалить', () => { if (confirm(`Удалить запись «${p.name}»?`)) run(async () => familyView(await api('remove', { id: p.id }))); }))))
+      : el('p', { className: 'muted' }, 'Можно вписать жену и детей или никого. Взрослых сначала спросите, не против ли они.'),
+    el('div', { className: 'two' }, ...['супруга', 'супруг', 'сын', 'дочь'].map(add)),
+    btn(family.length ? 'Готово' : 'Никого не вписывать', () => run(done), 'main')));
+}
+
+async function done() {
+  await home();
+  app.prepend(el('section', { role: 'status' }, el('strong', {}, 'Спасибо, всё записано!'), el('div', { className: 'muted' }, 'Изменить данные можно здесь же с этого телефона.')));
+  window.scrollTo(0, 0);
+}
+
+function form(title, v, submit, back, isFamily = false) {
+  error.textContent = '';
+  const name = el('input', { value: v.name || '', maxLength: 60, required: true, autocomplete: 'off' });
+  const day = el('input', { type: 'number', min: 1, max: 31, value: v.day || '', required: true, placeholder: 'День', 'aria-label': 'День' });
+  const month = el('select', { required: true, 'aria-label': 'Месяц' }, el('option', { value: '' }, 'Месяц'), ...MONTHS.map((m, i) => el('option', { value: i + 1 }, m)));
+  month.value = v.month || '';
+  const year = el('input', { type: 'number', min: 1900, max: new Date().getFullYear(), value: v.year || '', placeholder: 'Год', 'aria-label': 'Год, необязательно' });
+  const publish = el('input', { type: 'checkbox' });
+  show(el('form', { onsubmit(e) { e.preventDefault(); run(() => submit({ name: name.value, day: +day.value, month: +month.value, year: year.value ? +year.value : null, publish: publish.checked })); } },
+    el('section', {}, el('h2', {}, title),
+      el('label', {}, isFamily ? 'Имя' : 'Фамилия и имя', name),
+      el('p', { className: 'muted' }, 'Дата рождения. Год можно не указывать, на странице он не показывается.'),
+      el('div', { className: 'date' }, day, month, year),
+      isFamily ? el('label', { className: 'check', style: 'margin:16px 0 4px' }, publish, 'Показывать всем и поздравлять в группе') : null,
+      isFamily ? el('p', { className: 'muted' }, 'Без галочки запись увидите только вы и админ.') : null,
+      el('button', { className: 'main' }, 'Сохранить'))),
+    btn('Назад', back, 'link'));
+  window.scrollTo(0, 0);
+}
+
+if (code) run(() => home()); else askCode();
+</script>
+</body>
+</html>
