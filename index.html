@@ -61,7 +61,9 @@ const mem = {
   get(k) { try { return localStorage.getItem(k) || ''; } catch { return ''; } },
   set(k, v) { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch {} },
 };
-code = mem.get('bday_code'); token = mem.get('bday_token');
+// Ссылка из группы содержит код после #. Эта часть адреса на сервер GitHub не уходит.
+const linkCode = () => location.hash.slice(1).trim().toLowerCase();
+code = linkCode() || mem.get('bday_code'); token = mem.get('bday_token');
 
 // Весь текст вставляется как текст, не как HTML.
 function el(tag, props = {}, ...kids) {
@@ -103,7 +105,7 @@ function askCode() {
     code = input.value.trim().toLowerCase();
     await home();
     mem.set('bday_code', code);
-  }); } }, el('section', {}, el('label', {}, 'Код из группы', input), el('button', { className: 'main' }, 'Войти'))));
+  }); } }, el('section', {}, el('label', {}, 'Откройте ссылку из группы ещё раз или введите код', input), el('button', { className: 'main' }, 'Войти'))));
 }
 
 // Родившихся 29 февраля в обычный год показываем 28-го.
@@ -219,7 +221,9 @@ function form(title, v, submit, back, isFamily = false) {
   window.scrollTo(0, 0);
 }
 
-if (code) run(() => home()); else askCode();
+const enter = () => run(async () => { await home(); mem.set('bday_code', code); });
+addEventListener('hashchange', () => { if (linkCode()) { code = linkCode(); enter(); } });
+if (code) enter(); else askCode();
 </script>
 </body>
 </html>
