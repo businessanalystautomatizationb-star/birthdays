@@ -150,12 +150,12 @@ async function home(all = false) {
   days.sort((a, b) => nextIn(a) - nextIn(b));
   const rows = (all ? days : days.slice(0, 5)).map((p) => personRow(p, nextIn(p) === 0 ? 'Сегодня' : `${p.day} ${MONTHS[p.month - 1]}`, nextIn(p) === 0));
   show(
-    el('section', {}, el('h2', {}, 'Ближайшие'), el('ul', {}, ...rows),
-      !all && days.length > 5 ? btn(`Показать все (${days.length})`, () => run(() => home(true)), 'link') : null),
-    calendar(days),
     el('section', {}, el('h2', {}, 'Мои данные'),
       el('p', { className: 'muted' }, 'Проверьте имя и дату. По желанию впишите жену и детей.'),
-      btn(token ? 'Открыть мои данные' : 'Проверить мои данные', () => run(() => (token ? openMe() : who(members))), 'main')));
+      btn(token ? 'Открыть мои данные' : 'Проверить мои данные', () => run(() => (token ? openMe() : who(members))), 'main')),
+    el('section', {}, el('h2', {}, 'Ближайшие'), el('ul', {}, ...rows),
+      !all && days.length > 5 ? btn(`Показать все (${days.length})`, () => run(() => home(true)), 'link') : null),
+    calendar(days));
 }
 
 async function openMe() {
